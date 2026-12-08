@@ -19,6 +19,104 @@ on:
         type: boolean
         default: true
       cross:
+        description: clippy on macOS, Windows and aarch64 Linux runners.
+        type: boolean
+        default: true
+      docs-strict:
+        description: Fail on rustdoc warnings (broken intra-doc links, missing docs).
+        type: boolean
+        default: false
+      extra-checks:
+        description: Extra shell lines run in the fmt job (generator --check runs and the like).
+        type: string
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+      - if: inputs.extra-checks != ''
+        run: ${{ inputs.extra-checks }}
+
+  clippy:
+    name: clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - if: inputs.no-std
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --all-features
+      # The default build is what a dependent gets; it must stand on its own.
+      - run: cargo test
+
+  msrv:
+    name: MSRV (1.91)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --all-features
+
+  no_std:
+    name: no_std
+    if: inputs.no-std
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The emulation core must never depend on std (rsemu ROADMAP.md §0).
+      - run: cargo build --no-default-features
+      - run: cargo test --no-default-features
+
+  wasm:
+    name: wasm (${{ matrix.target }})
+    if: inputs.wasm
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wasm32-unknown-unknown, wasm32-wasip1, wasm32-wasip1-threads]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --target ${{ matrix.target }} --no-default-features
+      - run: cargo build --target ${{ matrix.target }}
+
+  cross:
     # cfg-gated code for other hosts only fails where it is compiled.
     name: clippy (${{ matrix.os }})
     if: inputs.cross
