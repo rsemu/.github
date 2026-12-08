@@ -1,0 +1,161 @@
+# The CI every rsemu crate runs: called from each repository's ci.yml.
+#
+# Until a crate's rsemu dependencies are on crates.io, it cannot build from
+# the registry, so every job first asks rsemu-dev's gen-patch.py for a
+# `[patch.crates-io]` that points the *unpublished* ones at their git
+# repositories (master). Once everything a crate needs is published the
+# generated table is empty and that step does nothing.
+name: crate CI
+
+on:
+  workflow_call:
+    inputs:
+      no-std:
+        description: Build and test with --no-default-features (the no_std gate).
+        type: boolean
+        default: true
+      wasm:
+        description: Build for wasm32-unknown-unknown, wasm32-wasip1 and wasm32-wasip1-threads.
+        type: boolean
+        default: true
+      cross:
+        description: cargo check for macOS, Windows and aarch64 Linux.
+        type: boolean
+        default: true
+      docs-strict:
+        description: Fail on rustdoc warnings (broken intra-doc links, missing docs).
+        type: boolean
+        default: false
+      extra-checks:
+        description: Extra shell lines run in the fmt job (generator --check runs and the like).
+        type: string
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+      - if: inputs.extra-checks != ''
+        run: ${{ inputs.extra-checks }}
+
+  clippy:
+    name: clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - if: inputs.no-std
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --all-features
+      # The default build is what a dependent gets; it must stand on its own.
+      - run: cargo test
+
+  msrv:
+    name: MSRV (1.91)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --all-features
+
+  no_std:
+    name: no_std
+    if: inputs.no-std
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The emulation core must never depend on std (rsemu ROADMAP.md §0).
+      - run: cargo build --no-default-features
+      - run: cargo test --no-default-features
+
+  wasm:
+    name: wasm (${{ matrix.target }})
+    if: inputs.wasm
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wasm32-unknown-unknown, wasm32-wasip1, wasm32-wasip1-threads]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --target ${{ matrix.target }} --no-default-features
+      - run: cargo build --target ${{ matrix.target }}
+
+  cross:
+    # cfg-gated code for other hosts only fails where it is compiled.
+    name: check (${{ matrix.target }})
+    if: inputs.cross
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-apple-darwin, aarch64-apple-darwin, x86_64-pc-windows-msvc, aarch64-unknown-linux-gnu]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --target ${{ matrix.target }} --all-targets --all-features -- -D warnings
+
+  deps:
+    name: dependency policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v5
+        with:
+          repository: rsemu/.github
+          path: .rsemu-github
+      - run: python3 .rsemu-github/scripts/deps-policy.py
+
+  docs:
+    name: rustdoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo doc --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: ${{ inputs.docs-strict && '-D warnings' || '' }}
