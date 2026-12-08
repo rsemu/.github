@@ -14,6 +14,12 @@ on:
         description: Build and test with --no-default-features (the no_std gate).
         type: boolean
         default: true
+      no-std-features:
+        description: >
+          Features for the no_std build and test: the crate's own gate, for a
+          crate that is empty without it (`cpu-mips`, `dev-stm32`, ...).
+        type: string
+        default: ''
       wasm:
         description: Build for wasm32-unknown-unknown, wasm32-wasip1 and wasm32-wasip1-threads.
         type: boolean
@@ -95,8 +101,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # The emulation core must never depend on std (rsemu ROADMAP.md §0).
-      - run: cargo build --no-default-features
-      - run: cargo test --no-default-features
+      - run: cargo build --no-default-features --features "${{ inputs.no-std-features }}"
+      - run: cargo test --no-default-features --features "${{ inputs.no-std-features }}"
 
   wasm:
     name: wasm (${{ matrix.target }})
