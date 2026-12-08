@@ -1,8 +1,11 @@
 name: rsemu sibling patch
 description: >
   Point every rsemu-* dependency of this crate that is not on crates.io yet at
-  its git repository, with a [patch.crates-io] in .cargo/config.toml (written
-  by rsemu-dev's gen-patch.py). A no-op once every dependency is published.
+  its git repository, with a [patch.crates-io] (written by rsemu-dev's
+  gen-patch.py) in Cargo's home config, which every cargo invocation of the
+  job reads, including release-plz's, which works in a copy of the repository
+  that a file under .cargo/ in the checkout would not reach. A no-op once
+  every dependency is published.
 runs:
   using: composite
   steps:
@@ -12,7 +15,8 @@ runs:
         path: .rsemu-dev
     - shell: bash
       run: |
-        mkdir -p .cargo
-        python3 .rsemu-dev/gen-patch.py --git --unpublished --manifest Cargo.toml > .cargo/config.toml
-        cat .cargo/config.toml
+        home="${CARGO_HOME:-$HOME/.cargo}"
+        mkdir -p "$home"
+        python3 .rsemu-dev/gen-patch.py --git --unpublished --manifest Cargo.toml >> "$home/config.toml"
+        cat "$home/config.toml"
         rm -rf .rsemu-dev
