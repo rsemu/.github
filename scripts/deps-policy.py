@@ -13,7 +13,7 @@ import json
 import subprocess
 import sys
 
-PERMITTED = {'pktkit', 'compcol', 'purecrypto', 'fstool', 'puremp', 'noroi', 'oxideav-png', 'minifb'}
+PERMITTED = {'pktkit', 'compcol', 'purecrypto', 'fstool', 'puremp', 'noroi', 'oscall', 'oxideav-png', 'minifb'}
 
 
 def tree(*args):
