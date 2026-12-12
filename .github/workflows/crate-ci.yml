@@ -50,6 +50,16 @@ on:
           committed corpus, when the crate has one.
         type: boolean
         default: true
+      wasm-threads-tests:
+        description: >
+          Shell lines run with wasm32-wasip1-threads as cargo's build target
+          and wasmer as its runner (scripts/wasi-threads-run.sh): the tests
+          that drive guest cores on real host threads, executed on the one
+          stable target where core::sync's threaded wasm backend runs. Name
+          rsemu-core/wasm-threads in --features, or core::sync builds its
+          single-threaded backend. Empty skips the job.
+        type: string
+        default: ''
 
 env:
   CARGO_TERM_COLOR: always
@@ -135,6 +145,112 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --target ${{ matrix.target }} --no-default-features
       - run: cargo build --target ${{ matrix.target }}
+
+  wasm-threads:
+    # The `wasm` job builds wasm32-wasip1-threads; this one runs tests on it.
+    # It is the only target where core::sync's threaded wasm backend, the
+    # task pool and guest RAM shared between host threads execute rather than
+    # type-check, and the atomicity suites that race two guest cores on two
+    # host threads are what can see a defect there. rsemu ran them in its own
+    # `wasm-threads` job until they moved to their cores' crates.
+    #
+    # The runtime is wasmer: wasmtime removed wasi-threads in 47.0.0 and
+    # node:wasi never had it (scripts/wasi-threads-run.sh has the long form).
+    name: test (wasm32-wasip1-threads)
+    if: inputs.wasm-threads-tests != ''
+    runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_TARGET: wasm32-wasip1-threads
+      CARGO_TARGET_WASM32_WASIP1_THREADS_RUNNER: ${{ github.workspace }}/.rsemu-github/scripts/wasi-threads-run.sh
+      # A shared memory must declare a maximum, and rustc's default is 1 GiB;
+      # the wasm32 ceiling costs nothing and spares a suite that saves a
+      # large machine from handle_alloc_error.
+      RUSTFLAGS: -D warnings -C link-arg=--max-memory=4294967296
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1-threads
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm-threads
+      - uses: actions/checkout@v5
+        with:
+          repository: rsemu/.github
+          path: .rsemu-github
+      # Pinned, and only bin/wasmer out of the 306 MB archive.
+      - name: install wasmer
+        env:
+          WASMER_VERSION: v7.4.0
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/wasmer.tar.gz \
+            "https://github.com/wasmerio/wasmer/releases/download/${WASMER_VERSION}/wasmer-linux-amd64.tar.gz"
+          mkdir -p /tmp/wasmer "$HOME/.local/bin"
+          tar xzf /tmp/wasmer.tar.gz -C /tmp/wasmer bin/wasmer
+          install -m 755 /tmp/wasmer/bin/wasmer "$HOME/.local/bin/wasmer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # A runtime that serialised thread_spawn would run every suite green
+      # while proving nothing, so first: two threads that only both return
+      # true if both are inside the loop at the same moment. On a target that
+      # stopped linking a shared memory the spawn itself fails.
+      - name: preflight
+        run: |
+          set -euo pipefail
+          wasmer --version
+          cat > /tmp/overlap.rs <<'RS'
+          use std::sync::Arc;
+          use std::sync::atomic::{AtomicUsize, Ordering};
+          fn main() {
+              let arrived = Arc::new(AtomicUsize::new(0));
+              let hs: Vec<_> = (0..2)
+                  .map(|_| {
+                      let a = arrived.clone();
+                      std::thread::spawn(move || {
+                          a.fetch_add(1, Ordering::SeqCst);
+                          let mut spins: u64 = 0;
+                          while a.load(Ordering::SeqCst) < 2 {
+                              spins += 1;
+                              if spins > 100_000_000 {
+                                  return false;
+                              }
+                              std::hint::spin_loop();
+                          }
+                          true
+                      })
+                  })
+                  .collect();
+              let ok = hs.into_iter().all(|h| h.join().unwrap_or(false));
+              println!("two threads overlapped: {ok}");
+              if !ok {
+                  std::process::exit(1);
+              }
+          }
+          RS
+          rustc --edition 2021 -O --target wasm32-wasip1-threads \
+            -o /tmp/overlap.wasm /tmp/overlap.rs
+          "$CARGO_TARGET_WASM32_WASIP1_THREADS_RUNNER" /tmp/overlap.wasm
+      # A feature-gated test file compiles to nothing without its features,
+      # and libtest reports "running 0 tests" as a pass; so the job also
+      # fails when nothing passed.
+      - name: tests
+        run: |
+          set -uo pipefail
+          rc=0
+          ( set -e
+            ${{ inputs.wasm-threads-tests }}
+          ) 2>&1 | tee wasm-threads.log || rc=$?
+          # Not anchored: under wasmer libtest colours its verdict even into
+          # a pipe.
+          passed=$(grep -a 'test result:' wasm-threads.log | grep -oE '[0-9]+ passed' |
+            awk '{ n += $1 } END { print n + 0 }')
+          echo "tests passed on wasm32-wasip1-threads: $passed"
+          if [ "$rc" -eq 0 ] && [ "$passed" -eq 0 ]; then
+            echo "::error title=wasm-threads::no test passed: the lines ran nothing (features?)"
+            rc=1
+          fi
+          exit "$rc"
 
   cross:
     # cfg-gated code for other hosts only fails where it is compiled.
