@@ -30,6 +30,28 @@ an x86 PC.
 
 Working on several crates at once? [`rsemu-dev`](https://github.com/rsemu/rsemu-dev) builds them together from local checkouts.
 
+## For LLMs and agents
+
+Start at **[llms.txt](https://raw.githubusercontent.com/rsemu/rsemu/master/llms.txt)**, the index.
+[llms-full.txt](https://raw.githubusercontent.com/rsemu/rsemu/master/llms-full.txt) is a single
+guide with compiled examples. In brief, to embed, depend on `rsemu-core` plus the one family crate
+whose board you run, with that board's `machine-*` feature:
+
+| To | Depend on |
+|---|---|
+| Build machines from `.machine` text, or write devices | `rsemu-core` |
+| Run a board | `rsemu-core` and its family, e.g. `rsemu-dev-nes` (`machine-nes`), `rsemu-dev-stm32` (`machine-stm32f407`) or `rsemu-dev-pc` (`machine-pc-at`) |
+| Run one CPU core | `rsemu-cpu-<arch>` |
+| Run a guest program with no kernel | `rsemu-usermode` and a CPU crate |
+| Add gdb, a monitor, VNC, a window or PNG capture | `rsemu-host` |
+| Use the C ABI | `rsemu-ffi` |
+| Get every board, the CLI and the browser build | `rsemu` |
+
+Each family registers itself into a `rsemu_core::machine::Catalog`, and
+`catalog.build(name, media)` returns a machine to run. Before contributing, read
+[`CLAUDE.md`](https://github.com/rsemu/rsemu/blob/master/CLAUDE.md). Never read QEMU or other
+GPL emulator source.
+
 ## Principles
 
 - **Pure Rust, few dependencies.** The library's baseline build has no dependencies at all; optional features pull in only a short, audited list. OS access is by raw syscall, and the emulation core is `no_std`.
