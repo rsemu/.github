@@ -44,6 +44,12 @@ on:
           only lints that host. Empty skips the job.
         type: string
         default: ''
+      fuzz:
+        description: >
+          Build the crate's cargo-fuzz package (fuzz/) and replay each target's
+          committed corpus, when the crate has one.
+        type: boolean
+        default: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -171,6 +177,73 @@ jobs:
             exit 1
           fi
       - run: ${{ inputs.arm64-tests }}
+
+  fuzz:
+    # A fuzz package is its own workspace (`[workspace]` in fuzz/Cargo.toml),
+    # so nothing else here compiles it, and a target that stopped compiling
+    # against a changed API goes unnoticed until someone runs a campaign.
+    # Built on stable, without cargo-fuzz: that drops the coverage
+    # instrumentation, which a build check and a seed replay do not need, and
+    # keeps a nightly toolchain out of a merge gate. Fuzzing proper is
+    # `cargo +nightly fuzz run` (fuzz/README.md).
+    name: fuzz targets
+    if: inputs.fuzz
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - id: has
+        run: |
+          if [ -f fuzz/Cargo.toml ]; then
+            echo "fuzz=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no fuzz/ package; nothing to build"
+          fi
+      - if: steps.has.outputs.fuzz == 'true'
+        uses: rsemu/.github/.github/actions/patch@master
+      - if: steps.has.outputs.fuzz == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.has.outputs.fuzz == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - if: steps.has.outputs.fuzz == 'true'
+        run: cargo build --manifest-path fuzz/Cargo.toml --bins
+      # Each target over its committed seeds once (`-runs=0`): a seed that
+      # now panics is a regression a build cannot see. Every failure is
+      # reported, not the first; a target with no corpus is built only.
+      - if: steps.has.outputs.fuzz == 'true'
+        name: replay the committed corpora
+        run: |
+          set -uo pipefail
+          meta=$(cargo metadata --manifest-path fuzz/Cargo.toml --no-deps --format-version 1) ||
+            { echo "::error title=fuzz::cargo metadata failed"; exit 1; }
+          list=$(printf '%s' "$meta" | python3 -c 'import json, sys
+          m = json.load(sys.stdin)
+          print(m["target_directory"])
+          for p in m["packages"]:
+              for t in p["targets"]:
+                  if "bin" in t["kind"]:
+                      print(t["name"])')
+          dir=$(printf '%s\n' "$list" | head -n 1)
+          targets=$(printf '%s\n' "$list" | tail -n +2)
+          if [ -z "$targets" ]; then
+            echo "::error title=fuzz::fuzz/Cargo.toml names no targets"
+            exit 1
+          fi
+          failed=""
+          for t in $targets; do
+            if [ ! -d "fuzz/corpus/$t" ]; then
+              echo "$t: no committed corpus, built only"
+              continue
+            fi
+            echo "::group::$t"
+            "$dir/debug/$t" -runs=0 "fuzz/corpus/$t" || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          for t in $failed; do
+            echo "::error title=fuzz::$t fails on its committed corpus"
+          done
+          [ -z "$failed" ]
 
   deps:
     name: dependency policy
