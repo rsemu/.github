@@ -36,6 +36,14 @@ on:
         description: Extra shell lines run in the fmt job (generator --check runs and the like).
         type: string
         default: ''
+      arm64-tests:
+        description: >
+          Shell lines run on a native aarch64 Linux runner, after a check that
+          it is one: the tests of code that only executes there, such as the
+          arm64 JIT backend and the engines that attach it. The `cross` job
+          only lints that host. Empty skips the job.
+        type: string
+        default: ''
 
 env:
   CARGO_TERM_COLOR: always
@@ -139,6 +147,30 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  arm64:
+    # `jit-arm64` cannot execute one instruction it emits on an x86-64 runner,
+    # where `test` runs; its executed differentials and every engine that
+    # attaches it as the host backend are tested here or nowhere.
+    name: test (native aarch64)
+    if: inputs.arm64-tests != ''
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rsemu/.github/.github/actions/patch@master
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: preflight
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          echo "uname -m: $arch, rustc host: $host, $(nproc) cores"
+          if [ "$arch" != aarch64 ] || [ "$host" != aarch64-unknown-linux-gnu ]; then
+            echo "::error title=arm64::not a native aarch64 Linux host; nothing below would execute A64"
+            exit 1
+          fi
+      - run: ${{ inputs.arm64-tests }}
 
   deps:
     name: dependency policy
