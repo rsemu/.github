@@ -26,8 +26,13 @@ For local development against sibling checkouts, use
 
 ## Trusted publishing
 
-Switch one published crate at a time. A crate owner first adds a GitHub
-publisher in the crate's settings on [crates.io](https://crates.io/docs/trusted-publishing).
+All 44 family crates use trusted publishing. Each crate and the standalone
+`rsemu` frontend have their own registered publisher. Run
+[`./dev.py releases`](https://github.com/rsemu/rsemu-dev#tracking-releases)
+in rsemu-dev to see the release PR and CI state for each repository.
+
+For a new crate, publish the first version and have an owner add a GitHub
+publisher in its settings on [crates.io](https://crates.io/docs/trusted-publishing).
 Use owner `rsemu`, the crate's own repository name, workflow filename
 `release-plz.yml` and no environment. crates.io checks the
 [calling workflow](https://github.com/rust-lang/crates.io/blob/main/crates/crates_io_trustpub/src/github/claims.rs)
@@ -62,8 +67,8 @@ PR job's permissions unchanged.
 
 Verify the next merged release PR publishes the expected version on
 crates.io with the correct workflow attribution. A regular push only
-checks the workflow setup. Keep the organization token available to
-callers still using it. To roll back before enabling trusted-only
-publishing on crates.io, restore the previous caller configuration.
+checks the workflow setup. To roll back while crates.io still permits
+API tokens, pass `CARGO_REGISTRY_TOKEN` explicitly alongside
+`RELEASE_PLZ_TOKEN` and remove `id-token: write`.
 
 MIT.
