@@ -2,10 +2,8 @@
 # release-plz.yml with `secrets: inherit` (RELEASE_PLZ_TOKEN and
 # CARGO_REGISTRY_TOKEN are organization secrets).
 #
-# Each crate's release-plz.toml sets `release_always = false`: a push opens or
-# updates the release PR, and only merging that PR publishes. The first
-# releases are merged leaf-first, in rsemu-dev's crates.toml order, because a
-# crate cannot be published before the rsemu crates it depends on.
+# Each crate sets `release_always = false`. Pushing opens or updates the
+# release PR. Merging that PR publishes the crate.
 name: release-plz
 
 on:
@@ -32,7 +30,6 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_PLZ_TOKEN }}
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: release-plz/action@v0.5
         with:
@@ -52,7 +49,6 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.RELEASE_PLZ_TOKEN }}
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: release-plz/action@v0.5
         with:

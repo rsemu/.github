@@ -1,7 +1,9 @@
 # rsemu/.github
 
-Shared CI for the rsemu crates (docs/split/design.md §5, B0 in
-[rsemu](https://github.com/rsemu/rsemu)):
+The shared CI and release workflows resolve dependencies from crates.io.
+Publish a new dependency version before requiring it in another crate.
+For local development against sibling checkouts, use
+[rsemu-dev](https://github.com/rsemu/rsemu-dev).
 
 * `.github/workflows/crate-ci.yml` — fmt, clippy (`-D warnings`, all features
   and no default features), tests, the `no_std` gate, wasm targets,
@@ -13,10 +15,6 @@ Shared CI for the rsemu crates (docs/split/design.md §5, B0 in
   `ci.yml` is a few lines calling it.
 * `.github/workflows/release-plz.yml` — release PRs and publication, with the
   organization's `RELEASE_PLZ_TOKEN` and `CARGO_REGISTRY_TOKEN`.
-* `.github/actions/patch` — until a crate's rsemu dependencies are on
-  crates.io, writes a `[patch.crates-io]` pointing the unpublished ones at
-  their git repositories (rsemu-dev's `gen-patch.py`). It does nothing once
-  they are all published.
 * `scripts/deps-policy.py` — the dependency policy.
 * `scripts/fetch-testdata.sh` — fetches or builds the conformance corpora and
   guest images that env-gated tests read. Run it from the root of the crate

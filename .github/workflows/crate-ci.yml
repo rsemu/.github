@@ -1,10 +1,5 @@
-# The CI every rsemu crate runs: called from each repository's ci.yml.
-#
-# Until a crate's rsemu dependencies are on crates.io, it cannot build from
-# the registry, so every job first asks rsemu-dev's gen-patch.py for a
-# `[patch.crates-io]` that points the *unpublished* ones at their git
-# repositories (master). Once everything a crate needs is published the
-# generated table is empty and that step does nothing.
+# Build each crate against the versions Cargo resolves from crates.io.
+# Release new dependencies before bumping their versions in dependent crates.
 name: crate CI
 
 on:
@@ -84,7 +79,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -98,7 +92,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all-features
@@ -110,7 +103,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@1.95.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --all-features
@@ -121,7 +113,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # The emulation core must never depend on std (rsemu ROADMAP.md §0).
@@ -138,7 +129,6 @@ jobs:
         target: [wasm32-unknown-unknown, wasm32-wasip1, wasm32-wasip1-threads]
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -168,7 +158,6 @@ jobs:
       RUSTFLAGS: -D warnings -C link-arg=--max-memory=4294967296
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1-threads
@@ -263,7 +252,6 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -279,7 +267,6 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: preflight
@@ -314,8 +301,6 @@ jobs:
           else
             echo "no fuzz/ package; nothing to build"
           fi
-      - if: steps.has.outputs.fuzz == 'true'
-        uses: rsemu/.github/.github/actions/patch@master
       - if: steps.has.outputs.fuzz == 'true'
         uses: dtolnay/rust-toolchain@stable
       - if: steps.has.outputs.fuzz == 'true'
@@ -366,7 +351,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/checkout@v5
         with:
@@ -379,7 +363,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: rsemu/.github/.github/actions/patch@master
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --no-deps --all-features
